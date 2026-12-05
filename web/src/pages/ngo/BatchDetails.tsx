@@ -8,6 +8,7 @@ import { StopsReconciliation } from "../../components/Journey";
 import { api, uploadUrl } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { CONDITIONS, dateTime, exactGrams, km, label } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 const needsReason = (a: number, b: number) => b > 0 && Math.abs(a - b) > b * 0.05;
 
@@ -43,7 +44,7 @@ function PickupActions({ code, stop }: { code: string; stop: any }) {
         <div className="flex flex-1 items-end gap-2">
           <div className="flex-1"><Input aria-label="Skip reason" placeholder="Skip reason (e.g. supplier not home)" value={skipReason} onChange={(e) => setSkipReason(e.target.value)} /></div>
           <Button variant="secondary" disabled={skipReason.trim().length < 3} loading={skip.isPending}
-            onClick={() => window.confirm("Skip this stop? Its reservation will be released back to the seller.") && skip.mutate()}>Skip stop</Button>
+            onClick={() => window.confirm(tr("Skip this stop? Its reservation will be released back to the seller.")) && skip.mutate()}>Skip stop</Button>
         </div>
       </div>
     </div>
@@ -104,7 +105,7 @@ export default function BatchDetails() {
         subtitle={<span className="flex flex-wrap items-center gap-2"><StatusBadge status={b.status} /> For request {b.request.title} ({exactGrams(b.request.required_g)})</span>}
         actions={b.permissions?.can_receive && b.status === "collected" && (
           <Button disabled={!allReceived} loading={finalize.isPending}
-            onClick={() => window.confirm("Finalise hub receiving? Weights become the processing input and cannot be edited.") && finalize.mutate()}>
+            onClick={() => window.confirm(tr("Finalise hub receiving? Weights become the processing input and cannot be edited.")) && finalize.mutate()}>
             Finalise receiving → processing
           </Button>)} />
 

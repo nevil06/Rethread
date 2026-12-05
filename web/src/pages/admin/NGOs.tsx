@@ -2,6 +2,7 @@ import { Button, Card, DataTable, DemoBadge, ErrorState, LoadingState, PageHeade
 import { api } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { dateTime, label } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 export default function AdminNgos() {
   const q = useGet<any[]>("/api/admin/organisations");
@@ -29,7 +30,7 @@ export default function AdminNgos() {
               <div className="flex flex-wrap gap-1">
                 {o.approval_status !== "approved" && <Button className="!px-2 !py-1 text-xs" onClick={() => act(o.id, "approve")}>Approve</Button>}
                 {o.approval_status === "pending" && <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={() => act(o.id, "reject")}>Reject</Button>}
-                {o.approval_status === "approved" && <Button variant="danger" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(`Suspend ${o.name}?`) && act(o.id, "suspend")}>Suspend</Button>}
+                {o.approval_status === "approved" && <Button variant="danger" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(tr(`Suspend ${o.name}?`)) && act(o.id, "suspend")}>Suspend</Button>}
               </div>) },
           ]} />
         )}

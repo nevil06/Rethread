@@ -7,11 +7,16 @@ Safety properties (same approach as material allocation):
   the products_stock_bounds CHECK makes overselling impossible.
 * An unpaid UPI order can be cancelled, which returns its units.
 
-Payment is SIMULATED: no card data is collected and no money moves. A real
-deployment would swap pay_order() for a payment-gateway webhook.
+Online payment goes through Razorpay (test mode) when its keys are set; see
+services/razorpay.py. Without keys, pay_order() simulates the success callback
+so the demo still works offline. No card data ever reaches this server.
 """
+import hmac
+import secrets
+
 import psycopg
 
+from .. import config
 from ..codes import new_code
 from ..errors import conflict, not_found
 from ..schemas import OrderCreate
@@ -66,12 +71,13 @@ def create_order(conn: psycopg.Connection, body: OrderCreate) -> dict:
                 raise conflict(f"Only {p['available']} of {p['title']} left in stock")
         total = sum(p["price_inr"] * lines[p["code"]] for p in products)
         cod = body.payment_method == "cod"
+        access_key = secrets.token_urlsafe(24)
         order = conn.execute(
             """INSERT INTO orders (code, buyer_name, buyer_phone, buyer_email, address_line, city, pincode,
-                   payment_method, status, total_inr, consent_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now()) RETURNING id, code""",
+                   payment_method, status, total_inr, consent_at, access_key)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(), %s) RETURNING id, code""",
             (new_code("ORD"), body.buyer_name, body.buyer_phone, body.buyer_email, body.address_line, body.city,
-             body.pincode, body.payment_method, "placed" if cod else "awaiting_payment", total),
+             body.pincode, body.payment_method, "placed" if cod else "awaiting_payment", total, access_key),
         ).fetchone()
         for p in products:
             qty = lines[p["code"]]
@@ -83,10 +89,16 @@ def create_order(conn: psycopg.Connection, body: OrderCreate) -> dict:
             )
         audit(conn, None, "order.placed", "order", order["code"],
               {"total_inr": total, "payment_method": body.payment_method, "items": len(products)})
-    return order_summary(conn, order["code"])
+    # The access key is returned once, to the browser that placed the order.
+    return {**order_summary(conn, order["code"], access_key), "access_key": access_key}
 
 
-def _lock_order(conn: psycopg.Connection, code: str) -> dict:
+def key_matches(stored: str | None, given: str | None) -> bool:
+    """True when the browser presents the order's access key (constant-time compare)."""
+    return bool(stored and given and hmac.compare_digest(stored, given))
+
+
+def lock_order(conn: psycopg.Connection, code: str) -> dict:
     order = conn.execute("SELECT * FROM orders WHERE code = %s FOR UPDATE", (code.upper(),)).fetchone()
     if order is None:
         raise not_found("Order not found")
@@ -94,10 +106,12 @@ def _lock_order(conn: psycopg.Connection, code: str) -> dict:
 
 
 def pay_order(conn: psycopg.Connection, code: str) -> dict:
-    """Simulated UPI success callback."""
-    order = _lock_order(conn, code)
+    """Simulated UPI success callback, used only while Razorpay is not configured."""
+    order = lock_order(conn, code)
     if order["payment_status"] == "paid":
         return order_summary(conn, order["code"])  # idempotent: a double-click pays once
+    if config.settings.razorpay_enabled:
+        raise conflict("Pay through Razorpay to complete this order")
     if order["status"] != "awaiting_payment" or order["payment_method"] != "upi":
         raise conflict(f"This order cannot be paid online (status: {order['status']})")
     conn.execute("UPDATE orders SET payment_status = 'paid', status = 'placed', paid_at = now() WHERE id = %s",
@@ -107,7 +121,7 @@ def pay_order(conn: psycopg.Connection, code: str) -> dict:
 
 
 def cancel_unpaid_order(conn: psycopg.Connection, code: str) -> dict:
-    order = _lock_order(conn, code)
+    order = lock_order(conn, code)
     if order["status"] == "cancelled":
         return order_summary(conn, order["code"])
     if order["status"] != "awaiting_payment":
@@ -121,23 +135,27 @@ def cancel_unpaid_order(conn: psycopg.Connection, code: str) -> dict:
     return order_summary(conn, order["code"])
 
 
-def order_summary(conn: psycopg.Connection, code: str) -> dict:
-    """What the buyer's confirmation page shows. No address or phone: anyone holding
-    the order code can open this page."""
+def order_summary(conn: psycopg.Connection, code: str, access_key: str | None = None) -> dict:
+    """What the buyer's confirmation page shows. Anyone holding the order code can open it,
+    so the name, phone and address are added only for the matching access key."""
     order = conn.execute(
-        "SELECT code, status, payment_method, payment_status, total_inr, city, created_at, paid_at "
-        "FROM orders WHERE code = %s", (code.upper(),)).fetchone()
+        """SELECT code, status, payment_method, payment_status, total_inr, city, created_at, paid_at, delivered_at,
+                  razorpay_payment_id, access_key, buyer_name, buyer_phone, buyer_email, address_line, pincode
+           FROM orders WHERE code = %s""", (code.upper(),)).fetchone()
     if order is None:
         raise not_found("Order not found")
+    stored_key = order.pop("access_key")
+    private = {k: order.pop(k) for k in ("buyer_name", "buyer_phone", "buyer_email", "address_line", "pincode")}
+    owner = key_matches(stored_key, access_key)
     items = conn.execute(
-        """SELECT p.code, p.title, p.photo_path, oi.quantity, oi.unit_price_inr, oi.shipped_at,
+        """SELECT p.code, p.title, p.photo_path, oi.quantity, oi.unit_price_inr, oi.shipped_at, oi.delivered_at,
                   COALESCE(mp.organisation_name, 'Independent maker') AS maker_name
            FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
            LEFT JOIN maker_profiles mp ON mp.user_id = oi.maker_id
            WHERE o.code = %s ORDER BY p.title""",
         (order["code"],),
     ).fetchall()
-    return {**order, "items": items}
+    return {**order, "items": items, "delivery": {**private, "city": order["city"]} if owner else None}
 
 
 def maker_sales(conn: psycopg.Connection, maker_id) -> list[dict]:
@@ -148,7 +166,8 @@ def maker_sales(conn: psycopg.Connection, maker_id) -> list[dict]:
                   json_agg(json_build_object('code', p.code, 'title', p.title, 'quantity', oi.quantity,
                            'unit_price_inr', oi.unit_price_inr, 'shipped_at', oi.shipped_at) ORDER BY p.title) AS items,
                   sum(oi.quantity * oi.unit_price_inr)::int AS amount_inr,
-                  bool_and(oi.shipped_at IS NOT NULL) AS shipped
+                  bool_and(oi.shipped_at IS NOT NULL) AS shipped,
+                  bool_and(oi.delivered_at IS NOT NULL) AS delivered
            FROM order_items oi JOIN orders o ON o.id = oi.order_id JOIN products p ON p.id = oi.product_id
            WHERE oi.maker_id = %s AND o.status <> 'cancelled'
            GROUP BY o.id ORDER BY o.created_at DESC""",
@@ -157,7 +176,7 @@ def maker_sales(conn: psycopg.Connection, maker_id) -> list[dict]:
 
 
 def ship_items(conn: psycopg.Connection, order_code: str, maker_id, actor_id) -> dict:
-    order = _lock_order(conn, order_code)
+    order = lock_order(conn, order_code)
     if order["status"] not in ("placed", "shipped"):
         raise conflict("Only placed orders can be shipped" if order["status"] != "awaiting_payment"
                        else "Wait for the buyer's payment before shipping")
@@ -173,6 +192,29 @@ def ship_items(conn: psycopg.Connection, order_code: str, maker_id, actor_id) ->
     conn.execute("UPDATE orders SET status = %s WHERE id = %s", (status, order["id"]))
     audit(conn, actor_id, "order.shipped", "order", order["code"], {"items": len(updated), "order_status": status})
     return {"order_code": order["code"], "status": status, "shipped_items": len(updated)}
+
+
+def deliver_items(conn: psycopg.Connection, order_code: str, maker_id, actor_id) -> dict:
+    """The maker confirms their shipped items reached the buyer; the order is delivered once every item has."""
+    order = lock_order(conn, order_code)
+    if order["status"] not in ("shipped", "placed", "delivered"):
+        raise conflict(f"This order cannot be marked delivered (status: {order['status']})")
+    mine = conn.execute("SELECT shipped_at, delivered_at FROM order_items WHERE order_id = %s AND maker_id = %s",
+                        (order["id"], maker_id)).fetchall()
+    if not mine:
+        raise not_found("This order has none of your products")
+    if any(i["shipped_at"] is None for i in mine):
+        raise conflict("Mark the items shipped before marking them delivered")
+    updated = conn.execute(
+        "UPDATE order_items SET delivered_at = now() WHERE order_id = %s AND maker_id = %s AND delivered_at IS NULL "
+        "RETURNING id", (order["id"], maker_id)).fetchall()
+    pending = conn.execute("SELECT count(*) AS n FROM order_items WHERE order_id = %s AND delivered_at IS NULL",
+                           (order["id"],)).fetchone()["n"]
+    status = "delivered" if pending == 0 else order["status"]
+    conn.execute("UPDATE orders SET status = %s, delivered_at = CASE WHEN %s THEN now() ELSE delivered_at END "
+                 "WHERE id = %s", (status, status == "delivered" and order["delivered_at"] is None, order["id"]))
+    audit(conn, actor_id, "order.delivered", "order", order["code"], {"items": len(updated), "order_status": status})
+    return {"order_code": order["code"], "status": status, "delivered_items": len(updated)}
 
 
 def set_listing(conn: psycopg.Connection, code: str, price_inr: int | None, artisan_note: str | None) -> dict:

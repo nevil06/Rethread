@@ -166,7 +166,7 @@ export function AppLayout({ children }: { children?: ReactNode }) {
             <div className="flex items-center gap-3 text-sm">
               <LanguageSwitch />
               <DemoBadge show={user.is_demo} text={t("Demo account")} />
-              <span className="hidden font-medium text-charcoal-700 sm:inline">{user.display_name}</span>
+              <span translate="no" className="hidden font-medium text-charcoal-700 sm:inline">{user.display_name}</span>
               <button onClick={() => { logout(); navigate("/login"); }}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-sand-300 bg-white px-3 py-1.5 text-sm text-charcoal-700 transition hover:border-forest-300 hover:text-forest-700">
                 <I.IconLogout size={16} /><span className="hidden sm:inline">{t("Log out")}</span>

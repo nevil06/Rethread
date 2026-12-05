@@ -25,6 +25,13 @@ class Settings:
     )
     max_upload_bytes: int = 5 * 1024 * 1024
     reservation_hours: int = 48
+    # Razorpay test-mode keys. Without both, the shop falls back to the simulated payment.
+    razorpay_key_id: str = field(default_factory=lambda: os.getenv("RAZORPAY_KEY_ID", "").strip())
+    razorpay_key_secret: str = field(default_factory=lambda: os.getenv("RAZORPAY_KEY_SECRET", "").strip())
+
+    @property
+    def razorpay_enabled(self) -> bool:
+        return bool(self.razorpay_key_id and self.razorpay_key_secret)
 
 
 settings = Settings()

@@ -1,4 +1,4 @@
-import { vocab } from "./i18n";
+import { locale, vocab } from "./i18n";
 
 // Formatting helpers and human labels for controlled vocabularies.
 
@@ -33,12 +33,12 @@ export function km(m?: number | null): string {
 
 export function dateTime(v?: string | null): string {
   if (!v) return "—";
-  return new Date(v).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
+  return new Date(v).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function dateOnly(v?: string | null): string {
   if (!v) return "—";
-  return new Date(v).toLocaleDateString("en-IN", { dateStyle: "medium" });
+  return new Date(v).toLocaleDateString(locale(), { dateStyle: "medium" });
 }
 
 const LABELS: Record<string, string> = {

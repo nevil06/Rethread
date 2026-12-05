@@ -4,6 +4,7 @@ import { Button, Card, DataTable, DemoBadge, ErrorState, Input, LoadingState, Pa
 import { api } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { dateOnly, label } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 const ROLES = ["seller", "maker", "ngo", "collector", "processor", "admin"];
 const GRANTABLE = ["ngo", "collector", "processor"];
@@ -54,7 +55,7 @@ export default function AdminUsers() {
             { key: "created_at", header: "Joined", render: (u) => dateOnly(u.created_at) },
             { key: "perm", header: "Permissions", render: (u) => <RoleControl user={u} /> },
             { key: "actions", header: "", render: (u) => (u.roles ?? []).includes("admin") ? null : u.status === "active"
-              ? <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(`Suspend ${u.username}? They will be signed out immediately.`) && setStatus.mutate({ id: u.id, action: "suspend" })}>Suspend</Button>
+              ? <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(tr(`Suspend ${u.username}? They will be signed out immediately.`)) && setStatus.mutate({ id: u.id, action: "suspend" })}>Suspend</Button>
               : <Button className="!px-2 !py-1 text-xs" onClick={() => setStatus.mutate({ id: u.id, action: "reactivate" })}>Reactivate</Button> },
           ]} />
         )}

@@ -26,6 +26,8 @@ services:
       DEMO_MODE: ${DEMO_MODE:-true}
       UPLOAD_DIR: ${UPLOAD_DIR:-/data/uploads}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
       SQL_DIR: /db/init
       WATCHFILES_FORCE_POLLING: "true"
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload

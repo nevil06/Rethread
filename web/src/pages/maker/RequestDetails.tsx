@@ -6,6 +6,7 @@ import { RequestJourney, StopsReconciliation } from "../../components/Journey";
 import { api } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { dateOnly, dateTime, exactGrams, grams, label, rupees } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 function ScoreBar({ score }: { score: number }) {
   return (
@@ -80,7 +81,7 @@ export default function RequestDetails() {
       <PageHeader title={r.title}
         subtitle={<span className="flex flex-wrap items-center gap-2"><span className="font-mono">{r.code}</span><StatusBadge status={r.status} /><DemoBadge show={r.is_demo} /></span>}
         actions={cancellable && <Button variant="secondary" loading={cancel.isPending}
-          onClick={() => window.confirm("Cancel this request? All reserved material will be released back to sellers.") && cancel.mutate()}>Cancel request</Button>} />
+          onClick={() => window.confirm(tr("Cancel this request? All reserved material will be released back to sellers.")) && cancel.mutate()}>Cancel request</Button>} />
       <RequestJourney status={r.status} />
 
       {coll && (

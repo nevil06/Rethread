@@ -13,6 +13,23 @@ export const tokenStore = {
   clear: () => localStorage.removeItem(TOKEN_KEY),
 };
 
+// Each order's private key, returned once when it is placed. Kept only in this browser; it
+// unlocks the delivery address on the order page, so another person with the code sees no address.
+const ORDER_KEYS = "rethread.orders";
+
+export const orderKeys = {
+  all: (): Record<string, string> => {
+    try {
+      return JSON.parse(localStorage.getItem(ORDER_KEYS) ?? "{}");
+    } catch {
+      return {};
+    }
+  },
+  get: (code: string) => orderKeys.all()[code.toUpperCase()],
+  set: (code: string, key: string) =>
+    localStorage.setItem(ORDER_KEYS, JSON.stringify({ ...orderKeys.all(), [code.toUpperCase()]: key })),
+};
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -42,6 +59,9 @@ async function request<T>(method: string, url: string, body?: unknown, isForm = 
   const headers: Record<string, string> = {};
   const token = tokenStore.get();
   if (token) headers.Authorization = `Bearer ${token}`;
+  const order = url.match(/^\/api\/shop\/orders\/([^/?]+)/);
+  const orderKey = order && orderKeys.get(order[1]);
+  if (orderKey) headers["X-Order-Key"] = orderKey;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   const res = await fetch(url, {
     method,

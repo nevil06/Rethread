@@ -363,10 +363,11 @@ def product_status(code: str, body: ProductStatusBody, user: CurrentUser = Depen
 def all_orders(user: CurrentUser = Depends(require_admin), conn=Depends(get_conn)):
     return conn.execute(
         """SELECT o.code, o.status, o.payment_method, o.payment_status, o.total_inr, o.buyer_name, o.city,
-                  o.pincode, o.created_at, o.paid_at, o.is_demo,
+                  o.pincode, o.created_at, o.paid_at, o.delivered_at, o.is_demo, o.razorpay_payment_id,
                   json_agg(json_build_object('title', p.title, 'quantity', oi.quantity,
                            'maker', COALESCE(mp.organisation_name, 'Independent maker'),
-                           'shipped', oi.shipped_at IS NOT NULL) ORDER BY p.title) AS items
+                           'shipped', oi.shipped_at IS NOT NULL,
+                           'delivered', oi.delivered_at IS NOT NULL) ORDER BY p.title) AS items
            FROM orders o JOIN order_items oi ON oi.order_id = o.id JOIN products p ON p.id = oi.product_id
            LEFT JOIN maker_profiles mp ON mp.user_id = oi.maker_id
            GROUP BY o.id ORDER BY o.created_at DESC""").fetchall()

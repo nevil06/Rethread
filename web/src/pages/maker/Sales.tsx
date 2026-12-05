@@ -6,6 +6,7 @@ import { dateTime, rupees } from "../../lib/format";
 export default function Sales() {
   const q = useGet<any[]>("/api/maker/sales");
   const ship = useAction((code: string) => api.post(`/api/maker/sales/${code}/ship`), { success: "Marked as shipped" });
+  const deliver = useAction((code: string) => api.post(`/api/maker/sales/${code}/deliver`), { success: "Marked as delivered" });
   if (q.isLoading) return <LoadingState />;
   if (q.error) return <ErrorState error={q.error} />;
   const orders = q.data ?? [];
@@ -43,7 +44,8 @@ export default function Sales() {
                 <div className="text-right">
                   <div className="text-xl font-semibold tabular-nums">{rupees(o.amount_inr)}</div>
                   {o.status === "awaiting_payment" ? <div className="mt-2 text-xs text-charcoal-500">Waiting for payment</div>
-                    : o.shipped ? <div className="mt-2 text-sm font-medium text-forest-700">Shipped</div>
+                    : o.delivered ? <div className="mt-2 text-sm font-medium text-forest-700">Delivered</div>
+                    : o.shipped ? <Button className="mt-2" variant="secondary" loading={deliver.isPending && deliver.variables === o.order_code} onClick={() => deliver.mutate(o.order_code)}>Mark delivered</Button>
                     : <Button className="mt-2" loading={ship.isPending && ship.variables === o.order_code} onClick={() => ship.mutate(o.order_code)}>Mark shipped</Button>}
                 </div>
               </div>

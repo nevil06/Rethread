@@ -1,8 +1,9 @@
-import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, type ReactNode } from "react";
+import { UI } from "./translations";
 
-// Hindi and Kannada for the people who list fabric (households and tailors) and for the shared
-// vocabulary (fabric, colour, format, condition, status) shown everywhere. Keys are the English
-// text, so anything not translated yet simply stays in English instead of breaking.
+// Hindi and Kannada for every screen. Keys are the English text, so anything not translated yet
+// simply stays in English instead of breaking. Pages can call t() directly; everything else is
+// translated on screen by translateDom() below, so a new page is covered without code changes.
 // Translations were drafted for the hackathon; have a native speaker review before real use.
 
 export type Lang = "en" | "hi" | "kn";
@@ -172,7 +173,16 @@ const KN_VOCAB: Dict = {
   processor_verified: "ಸಂಸ್ಕಾರಕರು ದೃಢಪಡಿಸಿದ್ದು",
 };
 
-const TEXT: Record<Lang, Dict> = { en: {}, hi: HI, kn: KN };
+// The shared screen dictionary fills in behind the hand-written seller entries above.
+const fromUI = (i: 0 | 1): Dict => Object.fromEntries(Object.entries(UI).map(([en, tr]) => [en, tr[i]]));
+// Vocabulary values also appear as English labels ("Clean dry", "tailoring shop"), e.g. inside
+// server sentences, so each one is reachable by its spelled-out form too.
+const spelled = (vocab: Dict): Dict => Object.fromEntries(Object.entries(vocab).map(([k, v]) => [k.replace(/_/g, " "), v]));
+const TEXT: Record<Lang, Dict> = {
+  en: {},
+  hi: { ...spelled(HI_VOCAB), ...fromUI(0), ...HI },
+  kn: { ...spelled(KN_VOCAB), ...fromUI(1), ...KN },
+};
 const VOCAB: Record<Lang, Dict> = { en: {}, hi: HI_VOCAB, kn: KN_VOCAB };
 const KEY = "rethread.lang";
 
@@ -198,10 +208,139 @@ export function vocab(value: string): string | undefined {
   return VOCAB[current][value];
 }
 
+// --- On-screen translation -------------------------------------------------------------------
+// React owns the DOM, but it only ever replaces a text node's value or removes the node, so
+// rewriting nodeValue in place is safe: if React later writes new English, the observer sees the
+// change and translates it again. Elements marked translate="no" (codes, names) are left alone.
+
+const SKIP_TAGS = new Set(["SCRIPT", "STYLE", "TEXTAREA", "INPUT", "CODE", "PRE", "NOSCRIPT"]);
+const ATTRS = ["placeholder", "title", "aria-label", "alt"];
+// Numbers, weights, money and record codes stay as they are; the words around them (and each
+// sentence of a longer message) are looked up separately.
+const TOKEN = /(₹\s?[\d,]+(?:\.\d+)?|\d[\d,]*(?:\.\d+)?\s?(?:kg|g|km|cm|%)?|[A-Z]{2,4}-\d{2}-[A-Z0-9]{4,}|\.(?=\s)|[·•—–→←×≈()/:,;!?])/;
+
+// Server sentences built from a template, e.g. the matching explanation "exact denim match".
+// {1}, {2} are filled with the translated captured words.
+const PATTERNS: [RegExp, string, string][] = [
+  [/^Request at least ([\d.]+) kg: the collection partner picks up from [\d.]+ kg for (NGOs|individual makers)$/,
+    "कम से कम {1} kg का अनुरोध करें: {2} के लिए संग्रह साझेदार {1} kg से पिकअप करता है",
+    "ಕನಿಷ್ಠ {1} kg ವಿನಂತಿಸಿ: {2} ಗಾಗಿ ಸಂಗ್ರಹ ಪಾಲುದಾರರು {1} kg ಯಿಂದ ಪಿಕಪ್ ಮಾಡುತ್ತಾರೆ"],
+  [/^Select at least ([\d.]+) kg; ([\d.]+) kg is selected$/, "कम से कम {1} kg चुनें; अभी {2} kg चुना गया है",
+    "ಕನಿಷ್ಠ {1} kg ಆಯ್ಕೆಮಾಡಿ; ಈಗ {2} kg ಆಯ್ಕೆಯಾಗಿದೆ"],
+  [/^Your account collects from ([\d.]+) kg; this stock is smaller$/, "आपका खाता {1} kg से लेता है; यह स्टॉक छोटा है",
+    "ನಿಮ್ಮ ಖಾತೆ {1} kg ಯಿಂದ ಪಡೆಯುತ್ತದೆ; ಈ ದಾಸ್ತಾನು ಚಿಕ್ಕದು"],
+  [/^exact (.+) match$/i, "{1} का सटीक मेल", "{1} ನಿಖರ ಹೊಂದಾಣಿಕೆ"],
+  [/^(.+) condition$/i, "{1} हालत", "{1} ಸ್ಥಿತಿ"],
+  [/^colour (.+) is not in the preferred list$/i, "रंग {1} पसंदीदा सूची में नहीं", "ಬಣ್ಣ {1} ಆದ್ಯತೆಯ ಪಟ್ಟಿಯಲ್ಲಿಲ್ಲ"],
+  [/^colour (.+) is rejected$/i, "रंग {1} अस्वीकृत है", "ಬಣ್ಣ {1} ತಿರಸ್ಕೃತ"],
+  [/^condition '(.+)' is not accepted$/i, "हालत '{1}' स्वीकार नहीं", "ಸ್ಥಿತಿ '{1}' ಒಪ್ಪಿಲ್ಲ"],
+  [/^(.+) is not compatible with (.+)$/i, "{1}, {2} से मेल नहीं खाता", "{1}, {2} ಜೊತೆ ಹೊಂದುವುದಿಲ್ಲ"],
+  [/^lot is (.+)$/i, "लॉट {1} है", "ಲಾಟ್ {1}"],
+  [/^Received and inspected at (.+)$/, "{1} पर प्राप्त और जाँचा गया", "{1} ನಲ್ಲಿ ಸ್ವೀಕರಿಸಿ ಪರಿಶೀಲಿಸಲಾಗಿದೆ"],
+  [/^Photo for (.+)$/, "{1} की फ़ोटो", "{1} ಫೋಟೋ"],
+  [/^Price for (.+)$/, "{1} की कीमत", "{1} ಬೆಲೆ"],
+  [/^Delete photo (.+)$/, "फ़ोटो {1} हटाएँ", "ಫೋಟೋ {1} ಅಳಿಸಿ"],
+  [/^Select (.+)$/, "{1} चुनें", "{1} ಆಯ್ಕೆಮಾಡಿ"],
+  [/^Grant (.+)$/, "{1} अनुमति दें", "{1} ಅನುಮತಿ ನೀಡಿ"],
+  [/^Revoke (.+)$/, "{1} अनुमति हटाएँ", "{1} ಅನುಮತಿ ತೆಗೆಯಿರಿ"],
+];
+
+function lookupCore(text: string, depth = 0): string | undefined {
+  const dict = TEXT[current];
+  const hit = dict[text] ?? dict[text.toLowerCase()] ?? dict[text.charAt(0).toUpperCase() + text.slice(1)];
+  if (hit !== undefined || depth > 1) return hit;
+  const col = current === "hi" ? 1 : 2;
+  for (const p of PATTERNS) {
+    const m = text.match(p[0]);
+    if (m) return (p[col] as string).replace(/\{(\d)\}/g, (_, i) => lookupCore(m[+i], depth + 1) ?? m[+i]);
+  }
+  return undefined;
+}
+
+/** Dictionary lookup that ignores punctuation at either end, e.g. ". Exact pickup …" or "Hub:". */
+function lookup(text: string): string | undefined {
+  const m = text.match(/^([.,;:!?·\s]*)([\s\S]*?)([.,;:!?…\s]*)$/)!;
+  const hit = lookupCore(text) ?? (m[2] && m[2] !== text ? lookupCore(m[2]) : undefined);
+  if (hit === undefined) return undefined;
+  return lookupCore(text) !== undefined ? hit : m[1] + hit + m[3];
+}
+
+/** Translate one string, or return null when nothing in it is known. */
+function translateString(raw: string): string | null {
+  const core = raw.trim();
+  if (!core || !/[A-Za-z]{2}/.test(core)) return null;
+  const lead = raw.slice(0, raw.indexOf(core));
+  const trail = raw.slice(lead.length + core.length);
+  const whole = lookup(core);
+  if (whole !== undefined) return whole === core ? null : lead + whole + trail;
+  // Mixed text such as "3 sources · traceable": translate each word run between the tokens.
+  let changed = false;
+  const parts = core.split(TOKEN).map((part) => {
+    const words = part.trim();
+    if (!words || !/[A-Za-z]{2}/.test(words)) return part;
+    const hit = lookup(words);
+    if (hit === undefined || hit === words) return part;
+    changed = true;
+    return part.replace(words, hit);
+  });
+  return changed ? lead + parts.join("") + trail : null;
+}
+
+const optedOut = (el: Element) => !!el.closest("[translate='no'], .notranslate, [contenteditable='true']");
+// Text inside these tags is never touched; their placeholder/title attributes still are.
+const skipped = (el: Element | null): boolean => !el || SKIP_TAGS.has(el.tagName) || optedOut(el);
+
+function translateNode(node: Node) {
+  if (current === "en") return;
+  if (node.nodeType === Node.TEXT_NODE) {
+    if (skipped(node.parentElement)) return;
+    const next = translateString(node.nodeValue ?? "");
+    if (next !== null && next !== node.nodeValue) node.nodeValue = next;
+    return;
+  }
+  if (node.nodeType !== Node.ELEMENT_NODE || optedOut(node as Element)) return;
+  const root = node as Element;
+  for (const el of [root, ...Array.from(root.querySelectorAll(ATTRS.map((a) => `[${a}]`).join(",")))]) {
+    for (const attr of ATTRS) {
+      const value = el.getAttribute(attr);
+      const next = value && !optedOut(el) ? translateString(value) : null;
+      if (next !== null && next !== value) el.setAttribute(attr, next);
+    }
+  }
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) translateNode(n);
+}
+
+/** Keep everything on the page in the chosen language, including text added later by live updates. */
+function useDomTranslation(lang: Lang) {
+  useEffect(() => {
+    if (lang === "en") return;
+    translateNode(document.body);
+    const observer = new MutationObserver((records) => {
+      for (const r of records) {
+        if (r.type === "childList") r.addedNodes.forEach(translateNode);
+        else if (r.type === "characterData") translateNode(r.target);
+        else if (r.type === "attributes") translateNode(r.target);
+      }
+    });
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ATTRS });
+    return () => observer.disconnect();
+  }, [lang]);
+}
+
+/** Translate text that never reaches the page, e.g. a window.confirm() question. */
+export function tr(text: string): string {
+  return current === "en" ? text : translateString(text) ?? text;
+}
+
+/** Locale for dates and numbers in the chosen language. */
+export const locale = () => (current === "hi" ? "hi-IN" : current === "kn" ? "kn-IN" : "en-IN");
+
 const LangContext = createContext<{ lang: Lang; setLang: (l: Lang) => void }>({ lang: current, setLang: () => {} });
 
 export function LanguageProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(current);
+  useDomTranslation(lang);
   const setLang = (l: Lang) => {
     current = l;
     try { localStorage.setItem(KEY, l); } catch { /* storage blocked: choice lasts this visit */ }

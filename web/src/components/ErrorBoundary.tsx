@@ -16,7 +16,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: E
   render() {
     if (!this.state.error) return this.props.children;
     return (
-      <div className="mx-auto max-w-lg px-4 py-16 text-center">
+      <div data-error-boundary className="mx-auto max-w-lg px-4 py-16 text-center">
         <h1 className="text-xl font-semibold">This page hit a problem</h1>
         <p className="mt-2 text-sm text-charcoal-500">The rest of Rethread still works. Reload to try again, or pick another page from the menu.</p>
         <p className="mt-3 font-mono text-xs text-charcoal-400">{this.state.error.message}</p>

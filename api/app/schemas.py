@@ -206,6 +206,12 @@ class OrderCreate(BaseModel):
         return v
 
 
+class RazorpayVerifyBody(BaseModel):
+    razorpay_order_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    razorpay_payment_id: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+    razorpay_signature: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)]
+
+
 class ReviewBody(BaseModel):
     decision: Literal["approve", "reject", "suspend"]
     note: LongText | None = None

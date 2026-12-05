@@ -3,6 +3,7 @@ import { Button, Card, DataTable, DemoBadge, ErrorState, LoadingState, PageHeade
 import { api } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { dateTime, grams, label } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 export default function AdminProducts() {
   const q = useGet<any[]>("/api/admin/products");
@@ -22,7 +23,7 @@ export default function AdminProducts() {
             { key: "status", header: "Status", render: (p) => <StatusBadge status={p.status} /> },
             { key: "created_at", header: "Created", render: (p) => dateTime(p.created_at) },
             { key: "actions", header: "", render: (p) => p.status === "published"
-              ? <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(`Archive ${p.title}?`) && set.mutate({ code: p.code, status: "archived" })}>Archive</Button>
+              ? <Button variant="secondary" className="!px-2 !py-1 text-xs" onClick={() => window.confirm(tr(`Archive ${p.title}?`)) && set.mutate({ code: p.code, status: "archived" })}>Archive</Button>
               : <Button className="!px-2 !py-1 text-xs" onClick={() => set.mutate({ code: p.code, status: "published" })}>Publish</Button> },
           ]} />
         )}

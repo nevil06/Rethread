@@ -4,7 +4,8 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, Navigate, useNavigate } from "react-router-dom";
 import { Button, cx, Field, Input, Notice, Textarea } from "../../components/ui";
-import { api } from "../../lib/api";
+import { api, orderKeys } from "../../lib/api";
+import { useGet } from "../../lib/query";
 import { useCart } from "../../lib/cart";
 import { rupees } from "../../lib/format";
 import { ProductImage } from "../products/ProductList";
@@ -21,8 +22,10 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-const METHODS = [
-  { id: "upi", title: "UPI", text: "Pay now with any UPI app (simulated in this demo)" },
+const METHODS = (razorpay: boolean) => [
+  razorpay
+    ? { id: "upi", title: "Pay online", text: "UPI, card or netbanking through Razorpay (test mode)" }
+    : { id: "upi", title: "UPI", text: "Pay now with any UPI app (simulated in this demo)" },
   { id: "cod", title: "Cash on delivery", text: "Pay the courier when it arrives" },
 ] as const;
 
@@ -30,6 +33,8 @@ export default function Checkout() {
   const cart = useCart();
   const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
+  const gateway = useGet<{ gateway: string }>("/api/shop/payment-config", false);
+  const razorpay = gateway.data?.gateway === "razorpay";
   const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<Form>({
     resolver: zodResolver(schema), defaultValues: { payment_method: "upi", city: "Bengaluru" },
   });
@@ -39,9 +44,10 @@ export default function Checkout() {
   const submit = async (f: Form) => {
     setError(null);
     try {
-      const order = await api.post<{ code: string; status: string }>("/api/shop/orders", {
+      const order = await api.post<{ code: string; status: string; access_key: string }>("/api/shop/orders", {
         ...f, buyer_email: f.buyer_email || undefined, items: cart.lines.map((l) => ({ code: l.code, quantity: l.quantity })),
       });
+      orderKeys.set(order.code, order.access_key);
       cart.clear();
       navigate(order.status === "awaiting_payment" ? `/pay/${order.code}` : `/order/${order.code}`, { replace: true });
     } catch (e) {
@@ -69,7 +75,7 @@ export default function Checkout() {
           <section className="rounded-2xl border border-sand-200 bg-white p-6">
             <h2 className="text-lg font-semibold">Payment</h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Payment method">
-              {METHODS.map((m) => (
+              {METHODS(razorpay).map((m) => (
                 <label key={m.id} className={cx("cursor-pointer rounded-xl border p-4 transition", method === m.id ? "border-forest-600 bg-forest-50 ring-2 ring-forest-500/30" : "border-sand-200 hover:border-forest-300")}>
                   <input type="radio" value={m.id} className="sr-only" {...register("payment_method")} />
                   <div className="font-medium">{m.title}</div>
@@ -77,7 +83,9 @@ export default function Checkout() {
                 </label>
               ))}
             </div>
-            <p className="mt-3 text-xs text-charcoal-500">This is a demonstration store: no real payment is taken and no card details are ever requested.</p>
+            <p className="mt-3 text-xs text-charcoal-500">{razorpay
+              ? "Razorpay test mode: use Razorpay's test UPI ID or test card. No real money moves, and card details go to Razorpay, never to Rethread."
+              : "This is a demonstration store: no real payment is taken and no card details are ever requested."}</p>
           </section>
 
           <label className="flex items-start gap-2.5 rounded-xl border border-sand-200 bg-sand-50 p-3 text-sm text-charcoal-700">

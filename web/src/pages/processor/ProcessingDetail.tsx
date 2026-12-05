@@ -5,6 +5,7 @@ import { WeightFlow } from "../../components/WeightBar";
 import { api } from "../../lib/api";
 import { useAction, useGet } from "../../lib/query";
 import { FABRICS, REJECTION_REASONS, dateTime, exactGrams, label } from "../../lib/format";
+import { tr } from "../../lib/i18n";
 
 interface Row { input_id: string; usable_g: string; rejected_g: string; loss_g: string; rejection_reasons: string[]; verified_fabric: string }
 
@@ -67,7 +68,7 @@ function CompletionForm({ code, inputs }: { code: string; inputs: any[] }) {
       <div className="space-y-4">
         {rows.map((r, i) => <InputEditor key={r.input_id} input={inputs[i]} row={r} onChange={(nr) => setRows(rows.map((x, j) => (j === i ? nr : x)))} />)}
         <Field label="Processing notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} /></Field>
-        <Button disabled={!allOk} loading={complete.isPending} onClick={() => window.confirm("Complete processing? Completed records can only be changed by a reasoned correction.") && complete.mutate()}>
+        <Button disabled={!allOk} loading={complete.isPending} onClick={() => window.confirm(tr("Complete processing? Completed records can only be changed by a reasoned correction.")) && complete.mutate()}>
           Complete processing
         </Button>
       </div>
